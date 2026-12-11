@@ -133,17 +133,13 @@ Configure the following environment variables:
 ```env
 PORT=5000
 
-GEMINI_API_KEY=your_gemini_api_key
+GEMINI_API_KEY
+DATABASE_URL
+JWT_SECRET
+SUPABASE_URL
+SUPABASE_SECRET_KEY
 
-DATABASE_URL=your_neon_postgresql_connection_string
-
-JWT_SECRET=your_jwt_secret
-
-SUPABASE_URL=your_supabase_project_url
-
-SUPABASE_SECRET_KEY=your_supabase_secret_key
-
-SUPABASE_BUCKET=virallens-documents
+SUPABASE_BUCKET
 
 FRONTEND_URL=http://localhost:3000
 ```
