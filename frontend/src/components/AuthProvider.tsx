@@ -106,9 +106,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(data.message || data.error || "Signup failed");
     }
 
-    localStorage.setItem(TOKEN_KEY, data.token);
-    setToken(data.token);
-    setUser(data.user);
+    // Signup successful, but do not automatically log in.
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setUser(null);
   }
 
   function logout() {

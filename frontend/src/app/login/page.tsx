@@ -2,8 +2,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "../../components/AuthProvider";
 
 export default function LoginPage() {
@@ -45,10 +45,13 @@ export default function LoginPage() {
     }
   }
 
+  const inputClass =
+    "w-full rounded-xl border border-zinc-700 bg-[#09090b] px-4 py-3.5 text-sm !text-white caret-white placeholder:text-zinc-500 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20";
+
   if (isLoading || user) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50">
-        <p className="text-sm text-slate-500">
+      <main className="flex min-h-screen items-center justify-center bg-black text-white">
+        <p className="text-sm text-zinc-400">
           {user ? "Redirecting to your workspace..." : "Loading..."}
         </p>
       </main>
@@ -56,35 +59,40 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-10">
+    <main className="flex min-h-screen items-center justify-center bg-black px-5 py-10 text-white">
       <div className="w-full max-w-md">
 
+        {/* ViralLens Logo */}
         <div className="mb-8 text-center">
           <Link href="/" className="text-3xl font-bold tracking-tight">
-            Viral<span className="text-blue-600">Lens.</span>
+            <span className="text-white">Viral</span>
+            <span className="text-blue-500">Lens</span>
+            <span className="text-white">.</span>
           </Link>
 
-          <p className="mt-3 text-sm text-slate-500">
+          <p className="mt-3 text-sm text-zinc-400">
             Intelligence in every document.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
+        {/* Login Card */}
+        <div className="rounded-3xl border border-zinc-800 bg-[#18181b] p-7 shadow-2xl sm:p-9">
 
-          <h1 className="text-2xl font-bold text-slate-900">
+          <h1 className="text-2xl font-bold text-white">
             Welcome back
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Sign in to access your document workspace.
+          <p className="mt-2 text-sm text-zinc-400">
+            Sign in to continue to your workspace.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+          <form onSubmit={handleSubmit} className="mt-8 space-y-6">
 
+            {/* Email */}
             <div>
               <label
                 htmlFor="email"
-                className="mb-2 block text-sm font-medium text-slate-700"
+                className="mb-2 block text-sm font-medium text-zinc-200"
               >
                 Email address
               </label>
@@ -97,14 +105,15 @@ export default function LoginPage() {
                 placeholder="you@example.com"
                 autoComplete="email"
                 required
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className={inputClass}
               />
             </div>
 
+            {/* Password */}
             <div>
               <label
                 htmlFor="password"
-                className="mb-2 block text-sm font-medium text-slate-700"
+                className="mb-2 block text-sm font-medium text-zinc-200"
               >
                 Password
               </label>
@@ -118,25 +127,27 @@ export default function LoginPage() {
                   placeholder="Enter your password"
                   autoComplete="current-password"
                   required
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 pr-16 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className={`${inputClass} pr-16`}
                 />
 
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-medium text-blue-600"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-medium text-blue-400 hover:text-blue-300"
                 >
                   {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
             </div>
 
+            {/* Error */}
             {error && (
-              <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-600">
+              <div className="rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-400">
                 {error}
               </div>
             )}
 
+            {/* Login Button */}
             <button
               type="submit"
               disabled={loading}
@@ -147,11 +158,12 @@ export default function LoginPage() {
 
           </form>
 
-          <p className="mt-7 text-center text-sm text-slate-500">
+          {/* Signup Link */}
+          <p className="mt-8 text-center text-sm text-zinc-400">
             Don't have an account?{" "}
             <Link
               href="/signup"
-              className="font-semibold text-blue-600 hover:text-blue-700"
+              className="font-semibold text-blue-400 hover:text-blue-300"
             >
               Create account
             </Link>
@@ -159,7 +171,7 @@ export default function LoginPage() {
 
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-400">
+        <p className="mt-6 text-center text-xs text-zinc-600">
           © 2026 ViralLens. All rights reserved.
         </p>
 

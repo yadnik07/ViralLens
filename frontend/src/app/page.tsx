@@ -41,9 +41,7 @@ export default function Home() {
       setError("");
 
       const response = await fetch(`${API_BASE}/documents`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
 
       const result = await response.json();
@@ -79,49 +77,50 @@ export default function Home() {
   }
 
   async function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(e.target.files || []);
+    const input = e.currentTarget;
+    const selected = Array.from(input.files || []);
 
-    if (selected.length === 0 || !token) return;
+    if (!selected.length || !token) return;
 
     setUploading(true);
-
     let successCount = 0;
 
-    for (const file of selected) {
-      const formData = new FormData();
-      formData.append("file", file);
+    try {
+      for (const file of selected) {
+        const formData = new FormData();
+        formData.append("file", file);
 
-      try {
-        const response = await fetch(`${API_BASE}/documents/upload`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: formData,
-        });
+        try {
+          const response = await fetch(`${API_BASE}/documents/upload`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          });
 
-        const result = await response.json();
+          const result = await response.json();
 
-        if (!response.ok) {
-          throw new Error(result.message || "Upload failed.");
+          if (!response.ok || !result.success) {
+            throw new Error(result.message || "Upload failed.");
+          }
+
+          successCount++;
+        } catch (err) {
+          alert(
+            `${file.name}: ${
+              err instanceof Error ? err.message : "Upload failed."
+            }`
+          );
         }
-
-        successCount++;
-      } catch (err) {
-        alert(
-          `${file.name}: ${
-            err instanceof Error ? err.message : "Upload failed."
-          }`
-        );
       }
-    }
 
-    await loadDocuments();
-    setUploading(false);
-    e.target.value = "";
+      await loadDocuments();
 
-    if (successCount > 0) {
-      alert(`${successCount} PDF(s) uploaded successfully!`);
+      if (successCount > 0) {
+        alert(`${successCount} PDF(s) uploaded successfully!`);
+      }
+    } finally {
+      setUploading(false);
+      input.value = "";
     }
   }
 
@@ -139,9 +138,7 @@ export default function Home() {
         `${API_BASE}/documents/${document.id}`,
         {
           method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { Authorization: `Bearer ${token}` },
         }
       );
 
@@ -194,19 +191,16 @@ export default function Home() {
   if (authLoading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <p className="text-sm text-slate-500">
-          Loading your workspace...
-        </p>
+        <p className="text-sm text-slate-500">Loading your workspace...</p>
       </div>
     );
   }
 
   return (
     <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-      {/* Mobile Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-white px-5 py-4 lg:hidden">
         <h1 className="text-xl font-bold tracking-tight">
-          Viral<span className="text-blue-600">Lens.</span>
+          Viral<span className="text-blue-600">Lens</span>.
         </h1>
 
         <button
@@ -219,7 +213,6 @@ export default function Home() {
       </header>
 
       <div className="flex min-h-screen">
-        {/* Sidebar */}
         <aside
           className={`${
             mobileMenu ? "block" : "hidden"
@@ -227,7 +220,7 @@ export default function Home() {
         >
           <div className="mb-10 hidden lg:block">
             <h1 className="text-2xl font-bold">
-              Viral<span className="text-blue-600">Lens.</span>
+              Viral<span className="text-blue-600">Lens</span>.
             </h1>
             <p className="mt-1 text-xs text-slate-400">
               Intelligence in every document
@@ -246,7 +239,10 @@ export default function Home() {
             ].map(([icon, name], index) => (
               <button
                 key={name}
-                onClick={() => setMobileMenu(false)}
+                onClick={() => {
+                  setMobileMenu(false);
+                  if (index === 2) router.push("/chat");
+                }}
                 className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium ${
                   index === 0
                     ? "bg-blue-50 text-blue-700"
@@ -259,15 +255,11 @@ export default function Home() {
             ))}
           </nav>
 
-          {/* Mobile User Profile */}
           <div className="mt-8 rounded-xl bg-slate-50 p-4 lg:hidden">
-            <p className="text-sm font-semibold text-slate-800">
-              {user.name}
-            </p>
+            <p className="text-sm font-semibold text-slate-800">{user.name}</p>
             <p className="mt-1 break-all text-xs text-slate-500">
               {user.email}
             </p>
-
             <button
               onClick={handleLogout}
               className="mt-4 w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
@@ -284,9 +276,7 @@ export default function Home() {
           </div>
         </aside>
 
-        {/* Main Content */}
         <section className="min-w-0 flex-1">
-          {/* Desktop Header */}
           <header className="hidden items-center justify-between border-b bg-white px-8 py-5 lg:flex">
             <div>
               <h2 className="font-semibold">Document Workspace</h2>
@@ -300,11 +290,8 @@ export default function Home() {
                 <p className="text-sm font-semibold text-slate-800">
                   {user.name}
                 </p>
-                <p className="text-xs text-slate-500">
-                  {user.email}
-                </p>
+                <p className="text-xs text-slate-500">{user.email}</p>
               </div>
-
               <button
                 onClick={handleLogout}
                 className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
@@ -315,32 +302,23 @@ export default function Home() {
           </header>
 
           <div className="mx-auto max-w-6xl p-5 sm:p-8 lg:p-10">
-            {/* Welcome */}
             <div className="mb-8">
               <p className="mb-2 text-sm font-medium text-blue-600">
                 YOUR AI WORKSPACE
               </p>
-
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
                 Welcome, {user.name}!
               </h2>
-
               <p className="mt-2 text-sm leading-6 text-slate-500 sm:text-base">
                 Upload your documents. Ask questions. Find answers faster.
               </p>
             </div>
 
-            {/* Stats */}
             <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
               <div className="rounded-2xl border bg-white p-4 sm:p-6">
-                <p className="text-xs text-slate-500 sm:text-sm">
-                  Documents
-                </p>
-                <p className="mt-2 text-2xl font-bold">
-                  {documents.length}
-                </p>
+                <p className="text-xs text-slate-500 sm:text-sm">Documents</p>
+                <p className="mt-2 text-2xl font-bold">{documents.length}</p>
               </div>
-
               <div className="rounded-2xl border bg-white p-4 sm:p-6">
                 <p className="text-xs text-slate-500 sm:text-sm">
                   Ready Documents
@@ -349,18 +327,14 @@ export default function Home() {
                   {readyDocuments}
                 </p>
               </div>
-
               <div className="col-span-2 rounded-2xl border bg-white p-4 sm:col-span-1 sm:p-6">
-                <p className="text-xs text-slate-500 sm:text-sm">
-                  Total Chunks
-                </p>
+                <p className="text-xs text-slate-500 sm:text-sm">Total Chunks</p>
                 <p className="mt-2 text-2xl font-bold text-blue-600">
                   {totalChunks}
                 </p>
               </div>
             </div>
 
-            {/* Upload */}
             <div className="mb-8 rounded-2xl border bg-white p-5 sm:p-8">
               <div className="mb-5">
                 <h3 className="text-lg font-bold">Upload Documents</h3>
@@ -377,17 +351,12 @@ export default function Home() {
                 <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-2xl text-blue-700">
                   ↑
                 </span>
-
                 <span className="font-semibold text-slate-800">
-                  {uploading
-                    ? "Uploading documents..."
-                    : "Click to upload your PDF"}
+                  {uploading ? "Uploading documents..." : "Click to upload your PDF"}
                 </span>
-
                 <span className="mt-2 text-xs text-slate-500">
                   PDF files supported · Maximum 10 MB each
                 </span>
-
                 <input
                   type="file"
                   accept=".pdf,application/pdf"
@@ -399,7 +368,6 @@ export default function Home() {
               </label>
             </div>
 
-            {/* Documents Library */}
             <div className="mb-8 rounded-2xl border bg-white p-5 sm:p-7">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -408,12 +376,10 @@ export default function Home() {
                     All documents saved in your workspace.
                   </p>
                 </div>
-
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-slate-400">
                     {documents.length} files
                   </span>
-
                   <button
                     onClick={loadDocuments}
                     className="rounded-lg border px-3 py-2 text-xs font-medium hover:bg-slate-50"
@@ -440,9 +406,7 @@ export default function Home() {
               ) : documents.length === 0 ? (
                 <div className="py-10 text-center">
                   <p className="text-3xl">📁</p>
-                  <p className="mt-3 text-sm font-medium">
-                    No documents yet
-                  </p>
+                  <p className="mt-3 text-sm font-medium">No documents yet</p>
                   <p className="mt-1 text-xs text-slate-400">
                     Upload your first PDF to get started.
                   </p>
@@ -458,24 +422,18 @@ export default function Home() {
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-xl">
                           📄
                         </span>
-
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-slate-800">
                             {document.name}
                           </p>
-
                           <p className="mt-1 text-xs text-slate-400">
-                            {formatFileSize(document.fileSize)} ·{" "}
-                            {document.totalPages} pages ·{" "}
-                            {document.totalChunks} chunks
+                            {formatFileSize(document.fileSize)} · {document.totalPages} pages · {document.totalChunks} chunks
                           </p>
-
                           <p className="mt-1 text-xs text-slate-400">
                             Uploaded {formatDate(document.createdAt)}
                           </p>
                         </div>
                       </div>
-
                       <div className="flex items-center justify-between gap-3 sm:justify-end">
                         <span
                           className={`rounded-full px-3 py-1 text-xs font-medium ${
@@ -486,15 +444,12 @@ export default function Home() {
                         >
                           {document.status}
                         </span>
-
                         <button
                           onClick={() => handleDelete(document)}
                           disabled={deletingId === document.id}
                           className="rounded-lg border border-red-100 px-3 py-2 text-xs font-medium text-red-500 transition hover:bg-red-50 disabled:opacity-50"
                         >
-                          {deletingId === document.id
-                            ? "Deleting..."
-                            : "Delete"}
+                          {deletingId === document.id ? "Deleting..." : "Delete"}
                         </button>
                       </div>
                     </div>
@@ -503,21 +458,16 @@ export default function Home() {
               )}
             </div>
 
-            {/* Chat Preview */}
             <div className="rounded-2xl bg-slate-900 p-6 text-white sm:p-8">
               <p className="text-xs font-semibold uppercase tracking-widest text-blue-300">
                 AI ASSISTANT
               </p>
-
               <h3 className="mt-3 text-xl font-bold">
                 Have a question about your documents?
               </h3>
-
               <p className="mt-2 text-sm leading-6 text-slate-300">
-                Ask questions and get answers backed by references from your
-                uploaded documents.
+                Ask questions and get answers backed by references from your uploaded documents.
               </p>
-
               <button
                 onClick={() => router.push("/chat")}
                 className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"

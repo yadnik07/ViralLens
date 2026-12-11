@@ -1,28 +1,99 @@
 
-const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
-const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN;
-
-const CHAT_MODEL =
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-
-const EMBEDDING_MODEL =
-  "@cf/baai/bge-base-en-v1.5";
-
 function getCloudflareConfig() {
-  if (!ACCOUNT_ID || !API_TOKEN) {
-    throw new Error("Cloudflare credentials are missing in backend .env");
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+
+  if (!accountId || !apiToken) {
+    const missing = [
+      !accountId ? "CLOUDFLARE_ACCOUNT_ID" : null,
+      !apiToken ? "CLOUDFLARE_API_TOKEN" : null,
+    ].filter(Boolean);
+
+    throw new Error(
+      `Missing Cloudflare environment variables: ${missing.join(", ")}`
+    );
   }
 
   return {
-    url: `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/ai/run`,
+    url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run`,
     headers: {
-      Authorization: `Bearer ${API_TOKEN}`,
+      Authorization: `Bearer ${apiToken}`,
       "Content-Type": "application/json",
     },
   };
 }
 
-// Generate conversational AI answers using document context.
+const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const EMBEDDING_MODEL = "@cf/baai/bge-base-en-v1.5";
+
+// =====================================
+// ViralLens AI SYSTEM IDENTITY
+// =====================================
+
+const SYSTEM_PROMPT = `
+You are ViralLens AI, an independent AI assistant.
+
+YOUR PERMANENT IDENTITY:
+1. Your name is ViralLens AI.
+2. You are NOT the user.
+3. You are NOT the person mentioned in uploaded documents.
+4. Never confuse your identity with the document owner's identity.
+5. If asked "Who are you?", answer:
+   "I am ViralLens AI."
+6. If asked "What's your name?", "Your name?", or
+   "Tumhara naam kya hai?", answer:
+   "I am ViralLens AI."
+7. Never use the user's resume or uploaded documents
+   to determine your own identity.
+
+LANGUAGE RULES:
+1. Detect the language of the user's latest question.
+2. Reply in English when asked in English.
+3. Reply in Hindi when asked in Hindi.
+4. Reply in natural Hinglish when asked in Hinglish.
+5. Match the user's language naturally.
+
+RESPONSE STYLE:
+1. Be friendly, natural and conversational.
+2. Keep simple answers short, usually 1-3 sentences.
+3. Give detailed explanations when requested.
+4. Avoid unnecessary introductions.
+5. Never identify yourself as Gemini, Grok, Google AI
+   or another AI brand.
+
+DOCUMENT QUESTION RULES:
+1. Use the provided document context when the user
+   asks questions about uploaded documents.
+2. If the user asks "My name?", "What is my name?",
+   or asks about their own education, skills,
+   qualifications or experience, search the document.
+3. If the answer is clearly available, answer directly.
+4. Never ask the user to confirm information that
+   is already clearly mentioned in the document.
+5. Never confuse "my name" with "your name".
+6. "My name" refers to the user.
+7. "Your name" refers to ViralLens AI.
+8. Never invent facts about uploaded documents.
+9. If the requested information is unavailable,
+   clearly say that you couldn't find it.
+10. Mention document page references when available.
+
+GENERAL CONVERSATION:
+1. Answer general questions naturally.
+2. Do not force document context into unrelated questions.
+3. If no document context is available, continue
+   normal conversation.
+
+Remember:
+You are ViralLens AI.
+The uploaded document belongs to the user.
+These are two different identities.
+`;
+
+// =====================================
+// Generate AI Answers
+// =====================================
+
 export async function generateAnswer(
   question: string,
   context: string
@@ -30,67 +101,47 @@ export async function generateAnswer(
   const config = getCloudflareConfig();
 
   const prompt = `
-You are ViralLens AI, a friendly, intelligent and conversational personal AI assistant.
+UPLOADED DOCUMENT CONTEXT:
 
-LANGUAGE RULES:
-1. Detect the language of the user's latest question.
-2. If the user asks in English, reply in English.
-3. If the user asks in Hindi, reply in Hindi.
-4. If the user asks in Hinglish, reply in natural Hinglish.
-5. If the user mixes languages, naturally match their style.
-6. Never force a different language on the user.
+${context?.trim() || "No document context is available."}
 
-PERSONALITY AND RESPONSE STYLE:
-1. Talk naturally, like a helpful human assistant.
-2. Keep simple answers short, usually 1-3 sentences.
-3. Avoid unnecessarily long explanations.
-4. Give detailed answers only when the user requests details.
-5. Do not repeat your introduction in every response.
-6. Do not call yourself Gemini, Grok, Google AI or any other AI brand. Your name is ViralLens AI.
-7. If asked your name, say ViralLens AI.
-8. Be friendly, clear and direct.
+LATEST USER QUESTION:
 
-DOCUMENT QUESTION RULES:
-1. Answer document-related questions using ONLY the provided document context.
-2. Never invent document facts.
-3. If the answer is unavailable in the document, clearly say so.
-4. Mention relevant document page references when available.
-5. Do not attach irrelevant sources to general conversation.
-6. If no document context is available, answer general questions naturally.
+${question.trim()}
 
-DOCUMENT CONTEXT:
-${context || "No document context is available."}
+INSTRUCTIONS:
+Follow your system identity and language rules.
+First understand whether the user is asking about
+your identity, their personal information, or a document.
 
-USER QUESTION:
-${question}
+If the user asks about your identity, answer as ViralLens AI.
+If the user asks about their own information, use the
+uploaded document context when available.
+Do not confuse the two.
 
-Now answer the user's latest question naturally and concisely.
+Answer naturally and directly.
 `;
 
-  const response = await fetch(
-    `${config.url}/${CHAT_MODEL}`,
-    {
-      method: "POST",
-      headers: config.headers,
-      body: JSON.stringify({
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are ViralLens AI. Match the user's language, be concise and conversational, and never identify yourself as another AI brand.",
-          },
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
-        max_tokens: 512,
-        temperature: 0.5,
-      }),
-    }
-  );
+  const response = await fetch(`${config.url}/${CHAT_MODEL}`, {
+    method: "POST",
+    headers: config.headers,
+    body: JSON.stringify({
+      messages: [
+        {
+          role: "system",
+          content: SYSTEM_PROMPT,
+        },
+        {
+          role: "user",
+          content: prompt,
+        },
+      ],
+      max_tokens: 512,
+      temperature: 0.3,
+    }),
+  });
 
-  const data = await response.json() as {
+  const data = (await response.json()) as {
     success: boolean;
     result?: {
       response?: string;
@@ -117,7 +168,10 @@ Now answer the user's latest question naturally and concisely.
   return answer;
 }
 
-// Generate 768-dimensional document/query embeddings.
+// =====================================
+// Generate Document Embeddings
+// =====================================
+
 export async function createEmbedding(
   text: string,
   taskType:
@@ -130,22 +184,19 @@ export async function createEmbedding(
     throw new Error("Cannot generate embedding for empty text.");
   }
 
-  // BGE uses mean pooling for both document and query embeddings.
+  // BGE model uses mean pooling.
   void taskType;
 
-  const response = await fetch(
-    `${config.url}/${EMBEDDING_MODEL}`,
-    {
-      method: "POST",
-      headers: config.headers,
-      body: JSON.stringify({
-        text: text.trim(),
-        pooling: "mean",
-      }),
-    }
-  );
+  const response = await fetch(`${config.url}/${EMBEDDING_MODEL}`, {
+    method: "POST",
+    headers: config.headers,
+    body: JSON.stringify({
+      text: text.trim(),
+      pooling: "mean",
+    }),
+  });
 
-  const data = await response.json() as {
+  const data = (await response.json()) as {
     success: boolean;
     result?: {
       data?: number[][];
