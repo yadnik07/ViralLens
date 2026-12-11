@@ -17,12 +17,7 @@ interface DocumentRecord {
   createdAt: string;
   totalChunks: number;
 }
-interface SearchUsage {
-  searchesLimit: number;
-  searchesUsed: number;
-  searchesRemaining: number;
-  resetAt: string | null;
-}
+
 export default function Home() {
   const router = useRouter();
   const {
@@ -33,8 +28,6 @@ export default function Home() {
   } = useAuth();
 
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [searchUsage, setSearchUsage] = useState<SearchUsage | null>(null);
-const [usageLoading, setUsageLoading] = useState(true);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -68,29 +61,7 @@ const [usageLoading, setUsageLoading] = useState(true);
       setLoading(false);
     }
   }, [token]);
-const loadSearchUsage = useCallback(async () => {
-  if (!token) return;
 
-  try {
-    const response = await fetch(`${API_BASE}/chat/usage`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.message || "Unable to load search usage.");
-    }
-
-    setSearchUsage(result);
-  } catch (error) {
-    console.error("Search usage error:", error);
-  } finally {
-    setUsageLoading(false);
-  }
-}, [token]);
   useEffect(() => {
     if (authLoading) return;
 
@@ -100,8 +71,7 @@ const loadSearchUsage = useCallback(async () => {
     }
 
     loadDocuments();
-    loadSearchUsage();
-}, [authLoading, user, token, router, loadDocuments, loadSearchUsage]);
+  }, [authLoading, user, token, router, loadDocuments]);
 
   function handleLogout() {
     logout();
@@ -233,7 +203,6 @@ const loadSearchUsage = useCallback(async () => {
 
   return (
     <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-
       {/* Mobile Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-white px-5 py-4 lg:hidden">
         <h1 className="text-xl font-bold tracking-tight">
@@ -250,7 +219,6 @@ const loadSearchUsage = useCallback(async () => {
       </header>
 
       <div className="flex min-h-screen">
-
         {/* Sidebar */}
         <aside
           className={`${
@@ -318,7 +286,6 @@ const loadSearchUsage = useCallback(async () => {
 
         {/* Main Content */}
         <section className="min-w-0 flex-1">
-
           {/* Desktop Header */}
           <header className="hidden items-center justify-between border-b bg-white px-8 py-5 lg:flex">
             <div>
@@ -348,7 +315,6 @@ const loadSearchUsage = useCallback(async () => {
           </header>
 
           <div className="mx-auto max-w-6xl p-5 sm:p-8 lg:p-10">
-
             {/* Welcome */}
             <div className="mb-8">
               <p className="mb-2 text-sm font-medium text-blue-600">
@@ -393,23 +359,7 @@ const loadSearchUsage = useCallback(async () => {
                 </p>
               </div>
             </div>
-<div className="col-span-2 rounded-2xl border bg-white p-4 sm:col-span-1 sm:p-6">
-  <p className="text-xs text-slate-500 sm:text-sm">
-    AI Searches Remaining
-  </p>
 
-  <p className="mt-2 text-2xl font-bold text-purple-600">
-    {usageLoading
-      ? "..."
-      : searchUsage
-        ? `${searchUsage.searchesRemaining}/3`
-        : "--"}
-  </p>
-
-  <p className="mt-1 text-xs text-slate-400">
-    Free searches per 24 hoursAI Chat — Coming Soon
-  </p>
-</div>
             {/* Upload */}
             <div className="mb-8 rounded-2xl border bg-white p-5 sm:p-8">
               <div className="mb-5">
@@ -568,18 +518,17 @@ const loadSearchUsage = useCallback(async () => {
                 uploaded documents.
               </p>
 
-            <button
-  onClick={() => router.push("/chat")}
-  className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
->
-  Open AI Chat →
-</button>
+              <button
+                onClick={() => router.push("/chat")}
+                className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+              >
+                Open AI Chat →
+              </button>
             </div>
 
             <footer className="py-8 text-center text-xs text-slate-400">
               © 2026 ViralLens. Built for smarter document understanding.
             </footer>
-
           </div>
         </section>
       </div>
