@@ -1,8 +1,10 @@
 # ViralLens – AI-Powered PDF Document Analysis
 
-ViralLens is a full-stack, AI-powered PDF document analysis and question-answering platform. It allows users to upload PDF documents, extract and process their content, and ask questions using Google's Gemini AI.
+ViralLens is a full-stack, AI-powered PDF document analysis and question-answering platform. It allows users to upload PDF documents, extract and process their content, and ask questions using **Cloudflare Workers AI**.
 
 The application combines PDF text extraction, document chunking, vector embeddings, semantic search, and AI-generated responses to help users understand lengthy documents more efficiently.
+
+ViralLens uses a Retrieval-Augmented Generation (RAG) workflow to retrieve relevant document content before generating context-aware answers.
 
 ## Live Application
 
@@ -18,11 +20,11 @@ The application combines PDF text extraction, document chunking, vector embeddin
 - **PDF Text Extraction:** Extract readable text and page information from uploaded PDF files.
 - **Document Processing:** Divide extracted PDF content into smaller chunks for efficient retrieval.
 - **Vector Embeddings:** Generate document embeddings for semantic search.
-- **AI-Powered Question Answering:** Ask questions about uploaded documents using Google Gemini.
+- **AI-Powered Question Answering:** Ask questions about uploaded documents using Cloudflare Workers AI.
 - **Context-Aware Responses:** Retrieve relevant document chunks before generating AI answers.
-- **Source References:** Display relevant document sources with AI-generated answers.
+- **Source References:** Display relevant document sources and page numbers with AI-generated answers.
 - **Document Management:** View and delete uploaded documents.
-- **Search Usage Limit:** Three successful AI searches per user within a rolling 24-hour period.
+- **No Application-Level Daily Search Limit:** Users can ask questions without the previous three-search-per-day application restriction.
 
 ## Technology Stack
 
@@ -34,14 +36,57 @@ The application combines PDF text extraction, document chunking, vector embeddin
 | Backend Language | TypeScript |
 | Database | Neon PostgreSQL |
 | Vector Search | pgvector |
-| AI Integration | Google Gemini API |
-| Embeddings | gemini-embedding-001 |
+| AI Provider | Cloudflare Workers AI |
+| Large Language Model | Llama 3.3 70B Instruct FP8 Fast |
+| Embedding Model | BGE Base English v1.5 |
 | File Storage | Supabase Storage |
 | Authentication | JWT, bcryptjs |
 | PDF Processing | pdf-parse |
 | File Upload | Multer |
 | Frontend Hosting | Netlify |
 | Backend Hosting | Render |
+
+## AI Models and Integration
+
+ViralLens uses Cloudflare Workers AI for document-based question answering and vector embedding generation.
+
+### 1. Large Language Model (LLM)
+
+**Model:** Llama 3.3 70B Instruct FP8 Fast
+
+**Model ID:**
+```text
+@cf/meta/llama-3.3-70b-instruct-fp8-fast
+```
+
+**Purpose:**
+- Generate answers to user questions.
+- Understand retrieved document context.
+- Produce context-aware responses.
+- Answer using the relevant information extracted from uploaded PDFs.
+
+### 2. Embedding Model
+
+**Model:** BGE Base English v1.5
+
+**Model ID:**
+```text
+@cf/baai/bge-base-en-v1.5
+```
+
+**Purpose:**
+- Convert document chunks into vector embeddings.
+- Convert user questions into embeddings.
+- Support semantic similarity search.
+- Retrieve relevant document content for the RAG pipeline.
+
+### 3. AI Provider
+
+**Cloudflare Workers AI**
+
+Cloudflare Workers AI provides the inference infrastructure used by ViralLens for LLM responses and embedding generation.
+
+The application uses separate models for language generation and embeddings.
 
 ## Project Structure
 
@@ -61,9 +106,9 @@ ViralLens/
 │   │   ├── services/
 │   │   │   ├── auth.service.ts
 │   │   │   ├── chunk.service.ts
+│   │   │   ├── cloudflare.service.ts
 │   │   │   ├── database.service.ts
 │   │   │   ├── document.service.ts
-│   │   │   ├── gemini.service.ts
 │   │   │   ├── pdf.service.ts
 │   │   │   ├── search.service.ts
 │   │   │   ├── storage.service.ts
@@ -101,7 +146,8 @@ Before running the application locally, make sure you have:
 
 - Node.js installed.
 - npm installed.
-- A Google Gemini API key.
+- A Cloudflare account with Workers AI access.
+- A Cloudflare Account ID and API token with the required Workers AI permissions.
 - A Neon PostgreSQL database with pgvector enabled.
 - A Supabase project with a private Storage bucket.
 
@@ -133,16 +179,20 @@ Configure the following environment variables:
 ```env
 PORT=5000
 
-GEMINI_API_KEY
-DATABASE_URL
-JWT_SECRET
+CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id
+CLOUDFLARE_API_TOKEN=your_cloudflare_api_token
+
+DATABASE_URL=your_neon_database_url
+JWT_SECRET=your_jwt_secret
+
 SUPABASE_URL
 SUPABASE_SECRET_KEY
-
-SUPABASE_BUCKET
+SUPABASE_BUCKET=virallens-documents
 
 FRONTEND_URL=http://localhost:3000
 ```
+
+Never commit your actual API tokens, database credentials, or secret keys to GitHub.
 
 ### Frontend Setup
 
@@ -177,7 +227,6 @@ The application uses database tables for:
 - Document embeddings
 - Chat sessions
 - Chat messages
-- AI search usage
 
 The application database must have the required schema before running the APIs.
 
@@ -247,7 +296,6 @@ All API routes use the `/api` prefix.
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/api/chat/usage` | Check AI search usage |
 | POST | `/api/chat/ask` | Ask a question about documents |
 
 Protected endpoints require a valid JWT Bearer token.
@@ -258,29 +306,27 @@ Protected endpoints require a valid JWT Bearer token.
 2. The user uploads a PDF document.
 3. The backend validates the file and extracts readable text.
 4. Extracted content is divided into smaller chunks.
-5. Document chunks are converted into vector embeddings.
-6. The document information and embeddings are stored in Neon PostgreSQL.
+5. The BGE Base English v1.5 model converts document chunks into vector embeddings.
+6. Document information and embeddings are stored in Neon PostgreSQL using pgvector.
 7. The original PDF is stored in Supabase Storage.
-8. When a user asks a question, the system performs semantic search to retrieve relevant document content.
-9. Google Gemini generates an answer using the retrieved context.
-10. Relevant source references are returned with the answer.
+8. When a user asks a question, the system converts the question into an embedding and performs semantic search.
+9. Relevant document chunks are retrieved and passed as context to the Llama 3.3 70B Instruct FP8 Fast model.
+10. Cloudflare Workers AI generates a context-aware answer.
+11. Relevant source references and page numbers are returned with the answer.
 
-## AI Search Usage
+## AI Usage and Limits
 
-ViralLens currently provides:
-
-- Three successful AI searches per user within a rolling 24-hour period.
-- Failed AI requests do not count towards the application search limit.
-- PDF uploads and document browsing do not count as AI searches.
-
-Actual AI availability may also depend on Google Gemini API quotas and limits.
+- The application no longer enforces the previous three-search-per-24-hour limit.
+- Users can continue asking questions without an application-level daily search counter.
+- Actual AI availability and usage may still depend on Cloudflare Workers AI account limits, quotas, and service availability.
 
 ## Current Limitations
 
 - Only PDF documents are supported.
 - Maximum PDF upload size is 10 MB.
 - Scanned PDFs and image-only documents are not supported because OCR is not implemented.
-- AI response quality depends on the extracted document text and available Gemini API quota.
+- AI response quality depends on extracted document text, retrieved context, and model capabilities.
+- Cloudflare Workers AI usage is subject to the provider's applicable quotas and limits.
 - Render's free service may spin down after inactivity, resulting in slower initial requests.
 
 ## Deployment
@@ -291,6 +337,7 @@ The application is deployed using:
 - **Backend:** Render
 - **Database:** Neon PostgreSQL
 - **File Storage:** Supabase Storage
+- **AI Inference:** Cloudflare Workers AI
 
 Production environment variables are configured separately in the respective hosting platforms. Secret keys and database credentials are not included in this repository.
 
@@ -307,7 +354,7 @@ Production environment variables are configured separately in the respective hos
 
 ChatGPT was used as a development assistance tool during the project, including help with understanding AI integration, debugging, implementation guidance, and documentation.
 
-The AI-powered document question-answering functionality is implemented using the Google Gemini API.
+The AI-powered document question-answering functionality is implemented using Cloudflare Workers AI, with Llama 3.3 70B Instruct FP8 Fast for response generation and BGE Base English v1.5 for embedding generation.
 
 ## Author
 
