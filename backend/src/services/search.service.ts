@@ -1,6 +1,6 @@
 
 import { pool } from "./database.service";
-import { createEmbedding } from "./gemini.service";
+import { createEmbedding } from "./cloudflare.service";
 
 export interface SearchResult {
   documentId: string;

@@ -7,19 +7,12 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../../components/AuthProvider";
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";;
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 
 interface DocumentRecord {
   id: string;
   name: string;
   status: string;
-}
-
-interface SearchUsage {
-  searchesLimit: number;
-  searchesUsed: number;
-  searchesRemaining: number;
-  resetAt: string | null;
 }
 
 interface Source {
@@ -36,6 +29,41 @@ interface ChatMessage {
   sources?: Source[];
 }
 
+// Group multiple chunks from the same PDF into one source card.
+function groupSources(sources: Source[]) {
+  const grouped = new Map<
+    string,
+    {
+      documentId: string;
+      documentName: string;
+      pages: number[];
+    }
+  >();
+
+  for (const source of sources) {
+    const key = source.documentId;
+
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        documentId: source.documentId,
+        documentName: source.documentName,
+        pages: [],
+      });
+    }
+
+    const document = grouped.get(key)!;
+
+    if (!document.pages.includes(source.pageNumber)) {
+      document.pages.push(source.pageNumber);
+    }
+  }
+
+  return Array.from(grouped.values()).map((item) => ({
+    ...item,
+    pages: item.pages.sort((a, b) => a - b),
+  }));
+}
+
 export default function ChatPage() {
   const router = useRouter();
   const { user, token, isLoading: authLoading } = useAuth();
@@ -44,57 +72,54 @@ export default function ChatPage() {
   const [documentId, setDocumentId] = useState("");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [usage, setUsage] = useState<SearchUsage | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Load available PDF documents.
   const loadData = useCallback(async () => {
     if (!token) return;
 
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-      };
+      setError("");
 
-      const [documentsResponse, usageResponse] = await Promise.all([
-        fetch(`${API_BASE}/documents`, { headers }),
-        fetch(`${API_BASE}/chat/usage`, { headers }),
-      ]);
+      const response = await fetch(`${API_BASE}/documents`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
-      const documentsResult = await documentsResponse.json();
-      const usageResult = await usageResponse.json();
+      const result = await response.json();
 
-      if (!documentsResponse.ok || !documentsResult.success) {
+      if (!response.ok || !result.success) {
         throw new Error(
-          documentsResult.message || "Unable to load documents."
+          result.message || "Unable to load documents."
         );
       }
 
-      if (!usageResponse.ok || !usageResult.success) {
-        throw new Error(
-          usageResult.message || "Unable to load search usage."
-        );
-      }
-
-      const readyDocs = documentsResult.documents.filter(
+      const readyDocs: DocumentRecord[] = (
+        Array.isArray(result.documents) ? result.documents : []
+      ).filter(
         (doc: DocumentRecord) => doc.status === "ready"
       );
 
       setDocuments(readyDocs);
-      setUsage(usageResult);
 
       if (readyDocs.length > 0) {
         setDocumentId((current) =>
-          readyDocs.some((doc: DocumentRecord) => doc.id === current)
+          readyDocs.some((doc) => doc.id === current)
             ? current
             : readyDocs[0].id
         );
+      } else {
+        setDocumentId("");
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Unable to load chat."
+        err instanceof Error
+          ? err.message
+          : "Unable to load documents."
       );
     } finally {
       setInitialLoading(false);
@@ -112,18 +137,16 @@ export default function ChatPage() {
     loadData();
   }, [authLoading, user, token, router, loadData]);
 
-  async function handleAsk(e: React.FormEvent<HTMLFormElement>) {
+  // Ask ViralLens AI about the selected PDF.
+  async function handleAsk(
+    e: React.FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
 
     if (!question.trim() || loading) return;
 
     if (!documentId) {
       setError("Please upload and select a ready PDF first.");
-      return;
-    }
-
-    if (usage && usage.searchesRemaining <= 0) {
-      setError("Your 3 free searches have been used. Please wait for the next available search.");
       return;
     }
 
@@ -135,7 +158,10 @@ export default function ChatPage() {
 
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: currentQuestion },
+      {
+        role: "user",
+        content: currentQuestion,
+      },
     ]);
 
     try {
@@ -154,27 +180,9 @@ export default function ChatPage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        if (result.code === "GEMINI_QUOTA_EXHAUSTED") {
-  setError(
-    "Google Gemini's daily free quota is exhausted. Please try again after the quota resets. Your search credit is safe."
-  );
-  await loadData();
-  return;
-}
-        if (result.searchesRemaining !== undefined) {
-          setUsage((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  searchesUsed: result.searchesUsed,
-                  searchesRemaining: result.searchesRemaining,
-                  resetAt: result.resetAt,
-                }
-              : prev
-          );
-        }
-
-        throw new Error(result.message || "Unable to generate answer.");
+        throw new Error(
+          result.message || "Unable to generate answer."
+        );
       }
 
       setMessages((prev) => [
@@ -185,25 +193,12 @@ export default function ChatPage() {
           sources: result.sources || [],
         },
       ]);
-
-      setUsage((prev) =>
-        prev
-          ? {
-              ...prev,
-              searchesUsed: result.searchesUsed,
-              searchesRemaining: result.searchesRemaining,
-              resetAt: result.resetAt,
-            }
-          : prev
-      );
-
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again."
       );
-
-      // Failed requests do not consume a search.
-      await loadData();
     } finally {
       setLoading(false);
     }
@@ -212,7 +207,9 @@ export default function ChatPage() {
   if (authLoading || initialLoading || !user || !token) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <p className="text-sm text-slate-500">Loading AI Chat...</p>
+        <p className="text-sm text-slate-500">
+          Loading ViralLens AI...
+        </p>
       </div>
     );
   }
@@ -221,10 +218,16 @@ export default function ChatPage() {
     <main className="min-h-screen bg-slate-50 text-slate-900">
       <header className="flex items-center justify-between border-b bg-white px-5 py-4 sm:px-8">
         <div>
-          <Link href="/" className="text-xl font-bold text-blue-600">
+          <Link
+            href="/"
+            className="text-xl font-bold text-blue-600"
+          >
             ViralLens.
           </Link>
-          <p className="text-xs text-slate-400">AI Document Assistant</p>
+
+          <p className="text-xs text-slate-400">
+            AI Document Assistant
+          </p>
         </div>
 
         <Link
@@ -250,34 +253,7 @@ export default function ChatPage() {
           </p>
         </div>
 
-        <div className="mb-5 rounded-2xl border bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold">
-                Free AI Searches
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Your rolling 24-hour limit
-              </p>
-            </div>
-
-            <p className="text-2xl font-bold text-purple-600">
-              {usage
-                ? `${usage.searchesRemaining}/3`
-                : "--"}
-            </p>
-          </div>
-
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-purple-600 transition-all"
-              style={{
-                width: `${usage ? (usage.searchesRemaining / 3) * 100 : 0}%`,
-              }}
-            />
-          </div>
-        </div>
-
+        {/* PDF selector */}
         <div className="mb-5 rounded-2xl border bg-white p-4">
           <label className="mb-2 block text-sm font-semibold">
             Select your PDF document
@@ -285,12 +261,18 @@ export default function ChatPage() {
 
           <select
             value={documentId}
-            onChange={(e) => setDocumentId(e.target.value)}
+            onChange={(e) => {
+              setDocumentId(e.target.value);
+              setMessages([]);
+              setError("");
+            }}
             disabled={loading || documents.length === 0}
             className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none focus:border-blue-500"
           >
             {documents.length === 0 ? (
-              <option value="">No ready documents available</option>
+              <option value="">
+                No ready documents available
+              </option>
             ) : (
               documents.map((doc) => (
                 <option key={doc.id} value={doc.id}>
@@ -310,6 +292,7 @@ export default function ChatPage() {
           )}
         </div>
 
+        {/* Chat area */}
         <section className="flex min-h-[420px] flex-col rounded-2xl border bg-white">
           <div className="flex-1 space-y-5 p-4 sm:p-6">
             {messages.length === 0 && (
@@ -328,50 +311,62 @@ export default function ChatPage() {
               </div>
             )}
 
-            {messages.map((message, index) => (
-              <div
-                key={index}
-                className={
-                  message.role === "user"
-                    ? "ml-auto max-w-[85%] rounded-2xl bg-blue-600 p-4 text-white"
-                    : "mr-auto max-w-[95%] rounded-2xl bg-slate-100 p-4 text-slate-800"
-                }
-              >
-                <p className="mb-2 text-xs font-semibold opacity-70">
-                  {message.role === "user" ? "You" : "ViralLens AI"}
-                </p>
+            {messages.map((message, index) => {
+              const grouped = groupSources(message.sources || []);
 
-                <p className="whitespace-pre-wrap text-sm leading-7">
-                  {message.content}
-                </p>
+              return (
+                <div
+                  key={index}
+                  className={
+                    message.role === "user"
+                      ? "ml-auto max-w-[85%] rounded-2xl bg-blue-600 p-4 text-white"
+                      : "mr-auto max-w-[95%] rounded-2xl bg-slate-100 p-4 text-slate-800"
+                  }
+                >
+                  <p className="mb-2 text-xs font-semibold opacity-70">
+                    {message.role === "user"
+                      ? "You"
+                      : "ViralLens AI"}
+                  </p>
 
-                {message.sources && message.sources.length > 0 && (
-                  <div className="mt-4 border-t border-slate-300 pt-3">
-                    <p className="mb-2 text-xs font-bold">
-                      Sources
-                    </p>
+                  <p className="whitespace-pre-wrap text-sm leading-7">
+                    {message.content}
+                  </p>
 
-                    {message.sources.map((source, sourceIndex) => (
-                      <div
-                        key={`${source.chunkId}-${sourceIndex}`}
-                        className="mb-2 rounded-lg bg-white p-3 text-xs text-slate-600"
-                      >
-                        <p className="font-semibold text-slate-800">
-                          {source.documentName}
+                  {/* PDF sources */}
+                  {message.role === "assistant" &&
+                    grouped.length > 0 && (
+                      <div className="mt-4 border-t border-slate-300 pt-3">
+                        <p className="mb-2 text-xs font-bold">
+                          Sources
                         </p>
-                        <p className="mt-1">
-                          Page {source.pageNumber}
-                        </p>
+
+                        {grouped.map((source) => (
+                          <div
+                            key={source.documentId}
+                            className="mb-2 rounded-lg bg-white p-3 text-xs text-slate-600"
+                          >
+                            <p className="font-semibold text-slate-800">
+                              {source.documentName}
+                            </p>
+
+                            <p className="mt-1">
+                              Pages: {source.pages.join(", ")}
+                            </p>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
+                    )}
+                </div>
+              );
+            })}
 
             {loading && (
               <div className="mr-auto rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-500">
-                Gemini is reading your document...
+                <span className="font-semibold text-blue-600">
+                  ViralLens AI
+                </span>
+                {" "}is reading your document...
               </div>
             )}
           </div>
@@ -382,6 +377,7 @@ export default function ChatPage() {
             </div>
           )}
 
+          {/* Chat input */}
           <form
             onSubmit={handleAsk}
             className="flex gap-2 border-t p-4"
@@ -389,14 +385,14 @@ export default function ChatPage() {
             <input
               type="text"
               value={question}
-              onChange={(e) => setQuestion(e.target.value)}
+              onChange={(e) => {
+                setQuestion(e.target.value);
+                if (error) setError("");
+              }}
               placeholder="Ask something about your PDF..."
-              disabled={
-                loading ||
-                documents.length === 0 ||
-                usage?.searchesRemaining === 0
-              }
+              disabled={loading || documents.length === 0}
               maxLength={2000}
+              autoComplete="off"
               className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm text-black outline-none focus:border-blue-500 disabled:bg-slate-100"
             />
 
@@ -406,7 +402,7 @@ export default function ChatPage() {
                 loading ||
                 !question.trim() ||
                 !documentId ||
-                usage?.searchesRemaining === 0
+                documents.length === 0
               }
               className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >

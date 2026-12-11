@@ -1,7 +1,7 @@
 
 import { pool } from "./database.service";
 import { createChunks } from "./chunk.service";
-import { createEmbedding } from "./gemini.service";
+import { createEmbedding } from "./cloudflare.service";
 
 interface SaveDocumentInput {
   userId: string;

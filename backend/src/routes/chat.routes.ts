@@ -2,55 +2,25 @@
 import { Router, Request, Response } from "express";
 import { pool } from "../services/database.service";
 import { searchDocuments } from "../services/search.service";
-import { generateAnswer } from "../services/gemini.service";
+import { generateAnswer } from "../services/cloudflare.service";
 import { authenticateToken } from "../middleware/auth.middleware";
 
 const router = Router();
 
-const DAILY_SEARCH_LIMIT = 3;
-
-// Get logged-in user's AI search usage
+// Backward-compatible usage endpoint.
+// No application-level search limit is enforced.
 router.get(
   "/usage",
   authenticateToken,
-  async (req: Request, res: Response) => {
-    try {
-      const userId = res.locals.userId as string;
-
-      const result = await pool.query(
-        `SELECT
-           COUNT(*)::int AS used,
-           MIN(created_at) AS oldest_search
-         FROM ai_search_usage
-         WHERE user_id = $1
-           AND created_at > NOW() - INTERVAL '24 hours'`,
-        [userId]
-      );
-
-      const used = Number(result.rows[0].used);
-      const oldestSearch = result.rows[0].oldest_search;
-
-      const resetAt = oldestSearch
-        ? new Date(
-            new Date(oldestSearch).getTime() + 24 * 60 * 60 * 1000
-          ).toISOString()
-        : null;
-
-      return res.json({
-        success: true,
-        searchesLimit: DAILY_SEARCH_LIMIT,
-        searchesUsed: used,
-        searchesRemaining: Math.max(0, DAILY_SEARCH_LIMIT - used),
-        resetAt,
-      });
-    } catch (error) {
-      console.error("SEARCH USAGE ERROR:", error);
-
-      return res.status(500).json({
-        success: false,
-        message: "Unable to load search usage.",
-      });
-    }
+  async (_req: Request, res: Response) => {
+    return res.json({
+      success: true,
+      unlimited: true,
+      searchesLimit: null,
+      searchesUsed: 0,
+      searchesRemaining: null,
+      resetAt: null,
+    });
   }
 );
 
@@ -67,8 +37,7 @@ router.post(
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Please provide a valid question (maximum 2000 characters).",
+        message: "Please provide a valid question (maximum 2000 characters).",
       });
     }
 
@@ -89,74 +58,16 @@ router.post(
 
     let client: import("pg").PoolClient | undefined;
     let transactionStarted = false;
-    let stage = "database connection";
+    let stage = "document search";
 
     try {
-      client = await pool.connect();
-
-      stage = "search limit transaction";
-
-      await client.query("BEGIN");
-      transactionStarted = true;
-
-      // Prevent simultaneous requests from exceeding the user's limit.
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtext($1))",
-        [userId]
-      );
-
-      const usageResult = await client.query(
-        `SELECT
-           COUNT(*)::int AS used,
-           MIN(created_at) AS oldest_search
-         FROM ai_search_usage
-         WHERE user_id = $1
-           AND created_at > NOW() - INTERVAL '24 hours'`,
-        [userId]
-      );
-
-      const searchesUsed = Number(usageResult.rows[0].used);
-
-      if (searchesUsed >= DAILY_SEARCH_LIMIT) {
-        const resetAt = new Date(
-          new Date(usageResult.rows[0].oldest_search).getTime() +
-            24 * 60 * 60 * 1000
-        );
-
-        await client.query("COMMIT");
-        transactionStarted = false;
-
-        return res.status(429).json({
-          success: false,
-          code: "USER_SEARCH_LIMIT_REACHED",
-          message:
-            "You have used all 3 free AI searches. Please try again when your next search becomes available.",
-          searchesLimit: DAILY_SEARCH_LIMIT,
-          searchesUsed,
-          searchesRemaining: 0,
-          resetAt: resetAt.toISOString(),
-        });
-      }
-
-      stage = "document search";
-
+      // Search only the authenticated user's documents.
       const results = await searchDocuments(
         question.trim(),
         5,
         userId,
         documentId
       );
-
-      if (results.length === 0) {
-        await client.query("COMMIT");
-        transactionStarted = false;
-
-        return res.status(404).json({
-          success: false,
-          message:
-            "No relevant document content found in your documents. Your search credit has not been deducted.",
-        });
-      }
 
       const context = results
         .map(
@@ -165,11 +76,21 @@ router.post(
         )
         .join("\n\n");
 
-      stage = "Gemini answer generation";
+      // Generate answer using ViralLens AI.
+      stage = "Cloudflare answer generation";
 
-      const answer = await generateAnswer(question, context);
+      const answer = await generateAnswer(
+        question.trim(),
+        context
+      );
 
+      // Save conversation.
       stage = "save chat session";
+
+      client = await pool.connect();
+
+      await client.query("BEGIN");
+      transactionStarted = true;
 
       const sessionResult = await client.query(
         `INSERT INTO chat_sessions
@@ -182,9 +103,10 @@ router.post(
       const sessionId = sessionResult.rows[0].id;
 
       await client.query(
-        `INSERT INTO chat_messages (session_id, role, content)
+        `INSERT INTO chat_messages
+          (session_id, role, content)
          VALUES ($1, 'user', $2)`,
-        [sessionId, question]
+        [sessionId, question.trim()]
       );
 
       const sources = results.map((item) => ({
@@ -202,32 +124,6 @@ router.post(
         [sessionId, answer, JSON.stringify(sources)]
       );
 
-      stage = "record successful AI search";
-
-      // Deduct one search only after a successful Gemini answer.
-      await client.query(
-        `INSERT INTO ai_search_usage (user_id)
-         VALUES ($1)`,
-        [userId]
-      );
-
-      const updatedUsage = await client.query(
-        `SELECT
-           COUNT(*)::int AS used,
-           MIN(created_at) AS oldest_search
-         FROM ai_search_usage
-         WHERE user_id = $1
-           AND created_at > NOW() - INTERVAL '24 hours'`,
-        [userId]
-      );
-
-      const updatedUsed = Number(updatedUsage.rows[0].used);
-
-      const resetAt = new Date(
-        new Date(updatedUsage.rows[0].oldest_search).getTime() +
-          24 * 60 * 60 * 1000
-      );
-
       await client.query("COMMIT");
       transactionStarted = false;
 
@@ -237,13 +133,7 @@ router.post(
         question,
         answer,
         sources,
-        searchesLimit: DAILY_SEARCH_LIMIT,
-        searchesUsed: updatedUsed,
-        searchesRemaining: Math.max(
-          0,
-          DAILY_SEARCH_LIMIT - updatedUsed
-        ),
-        resetAt: resetAt.toISOString(),
+        unlimited: true,
       });
     } catch (error) {
       console.error(`CHAT ERROR at stage: ${stage}`);
@@ -263,38 +153,40 @@ router.post(
         message?: string;
       };
 
-      const errorStatus = Number(apiError?.status ?? apiError?.code);
+      const errorMessage = apiError?.message || String(error);
 
-      if (
-        stage === "Gemini answer generation" &&
-        (errorStatus === 429 ||
-          apiError?.message?.includes("RESOURCE_EXHAUSTED"))
-      ) {
+      const statusMatch = errorMessage.match(
+        /Cloudflare AI (?:request )?failed:\s*(\d{3})/i
+      );
+
+      const errorStatus = Number(
+        apiError?.status ?? statusMatch?.[1]
+      );
+
+      if (stage === "Cloudflare answer generation" && errorStatus === 429) {
         return res.status(429).json({
           success: false,
-          code: "GEMINI_QUOTA_EXHAUSTED",
+          code: "CLOUDFLARE_RATE_LIMIT",
           message:
-            "Gemini AI daily limit has been reached. Please try again after the Google quota resets. Your search credit has not been deducted.",
+            "Cloudflare AI has reached its provider usage limit. Please try again later.",
         });
       }
 
       if (
-        stage === "Gemini answer generation" &&
-        (errorStatus === 503 ||
-          apiError?.message?.includes("UNAVAILABLE"))
+        stage === "Cloudflare answer generation" &&
+        [500, 502, 503, 504].includes(errorStatus)
       ) {
         return res.status(503).json({
           success: false,
-          code: "GEMINI_TEMPORARILY_UNAVAILABLE",
+          code: "CLOUDFLARE_TEMPORARILY_UNAVAILABLE",
           message:
-            "Gemini AI is temporarily unavailable. Please try again later. Your search credit has not been deducted.",
+            "ViralLens AI is temporarily unavailable. Please try again later.",
         });
       }
 
       return res.status(500).json({
         success: false,
-        message:
-          "Unable to generate an answer. Your search credit has not been deducted.",
+        message: "Unable to generate an answer. Please try again.",
       });
     } finally {
       client?.release();
