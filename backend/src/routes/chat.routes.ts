@@ -7,8 +7,25 @@ import { authenticateToken } from "../middleware/auth.middleware";
 
 const router = Router();
 
+// Detect simple conversational messages that do not need PDF search.
+function isCasualMessage(question: string): boolean {
+  const normalized = question
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?,]+$/g, "");
+
+  const casualPatterns = [
+    /^(hi|hello|hey|hii|hiii|good morning|good afternoon|good evening)$/,
+    /^(thank you|thanks|thankyou|thx|ty)$/,
+    /^(you're welcome|welcome|okay|ok|alright|got it|understood)$/,
+    /^(yes|yeah|yep|no|nope|hmm|hmmm)$/,
+    /^(bye|goodbye|see you|take care)$/,
+  ];
+
+  return casualPatterns.some((pattern) => pattern.test(normalized));
+}
+
 // Backward-compatible usage endpoint.
-// No application-level search limit is enforced.
 router.get(
   "/usage",
   authenticateToken,
@@ -58,16 +75,35 @@ router.post(
 
     let client: import("pg").PoolClient | undefined;
     let transactionStarted = false;
-    let stage = "document search";
+    let stage = "account lookup";
 
     try {
-      // Search only the authenticated user's documents.
-      const results = await searchDocuments(
-        question.trim(),
-        5,
-        userId,
-        documentId
+      // Get the authenticated user's actual account name.
+      const accountResult = await pool.query(
+        `SELECT name FROM users WHERE id = $1 LIMIT 1`,
+        [userId]
       );
+
+      const accountName =
+        typeof accountResult.rows[0]?.name === "string"
+          ? accountResult.rows[0].name.trim()
+          : "";
+
+      // Casual conversation should not trigger irrelevant PDF search.
+      const casualMessage = isCasualMessage(question);
+
+      let results: Awaited<ReturnType<typeof searchDocuments>> = [];
+
+      if (!casualMessage) {
+        stage = "document search";
+
+        results = await searchDocuments(
+          question.trim(),
+          5,
+          userId,
+          documentId
+        );
+      }
 
       const context = results
         .map(
@@ -76,12 +112,13 @@ router.post(
         )
         .join("\n\n");
 
-      // Generate answer using ViralLens AI.
+      // Generate answer with account identity and relevant PDF context.
       stage = "Cloudflare answer generation";
 
       const answer = await generateAnswer(
         question.trim(),
-        context
+        context,
+        accountName
       );
 
       // Save conversation.
