@@ -460,7 +460,7 @@ export default function Home() {
 
             <div className="rounded-2xl bg-slate-900 p-6 text-white sm:p-8">
               <p className="text-xs font-semibold uppercase tracking-widest text-blue-300">
-                AI ASSISTANT
+                ViralLens AI ASSISTANT
               </p>
               <h3 className="mt-3 text-xl font-bold">
                 Have a question about your documents?
@@ -472,7 +472,7 @@ export default function Home() {
                 onClick={() => router.push("/chat")}
                 className="mt-5 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
               >
-                Open AI Chat →
+                Open ViralLens AI Chat →
               </button>
             </div>
 
